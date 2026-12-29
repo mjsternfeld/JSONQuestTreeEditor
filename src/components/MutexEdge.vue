@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { BaseEdge, EdgeLabelRenderer, getBezierPath, type EdgeProps } from '@vue-flow/core'
+import { BaseEdge, EdgeLabelRenderer, getBezierPath, type EdgeProps } from '@xyflow/vue'
 import { computed } from 'vue'
 
 const props = defineProps<EdgeProps>()
 
 const path = computed(() => getBezierPath(props))
-const label = computed(() => props.data.label)
+const label = computed(() => props.data?.label)
 
 
 </script>
