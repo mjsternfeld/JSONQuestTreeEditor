@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import type { Node, Edge, Connection, EdgeMouseEvent, NodeMouseEvent } from '@vue-flow/core'  
-import { VueFlow, ConnectionMode, useVueFlow } from '@vue-flow/core'
+import type { Node, Edge, Connection, EdgeMouseEvent, NodeMouseEvent } from '@xyflow/vue'
+import { VueFlow, ConnectionMode } from '@xyflow/vue'
 
 // these components are only shown as examples of how to use a custom node or edge
 // you can find many examples of how to create these custom components in the examples page of the docs
@@ -9,34 +9,31 @@ import SpecialNode from './components/SpecialNode.vue'
 import SpecialEdge from './components/SpecialEdge.vue'
 import MutexEdge from './components/MutexEdge.vue'
 
-const {onEdgeClick, onNodeClick} = useVueFlow() //event for selecting edges to delete them
-
 //selecting node for the deletenode dialog
 let selectedNode = ref<string>('');
-onNodeClick((param:NodeMouseEvent) => {
+const handleNodeClick = (param: NodeMouseEvent) => {
   console.log("selected node " + param.node.id);
   selectedNode.value = param.node.id;
-})
+}
 
 const handleDeleteNode = (id: string) => {
   console.log("handleDeleteNode reached with id = " + id);
   nodes.value = nodes.value.filter(node => node.id != (id));
+  edges.value = edges.value.filter(edge => edge.source !== id && edge.target !== id);
   selectedNode.value = '';
 }
 
 //selecting edge to display in the "delete edge" dialog
 let selectedEdge = ref<string>('');
-onEdgeClick((param:EdgeMouseEvent) => {
+const handleEdgeClick = (param: EdgeMouseEvent) => {
   // console.log('edge clicked', param.edge)
   selectedEdge.value = param.edge.id;
   // console.log("new selectedEdge value: " + selectedEdge);
-})
+}
 
 const handleDeleteEdge = (id: string) => {
   console.log("handleDeleteEdge reached (in App.vue)");
-  if(id.includes('special')){
-    edges.value = edges.value.filter(edge => edge.id !== id)
-  }else if(id.includes('mutex')){ //delete both mutex edges
+  if(id.includes('mutex')){ //delete both mutex edges
     
     let edgeSource = id.split('-')[2];
     let edgeTarget = id.split('-')[3];
@@ -50,6 +47,8 @@ const handleDeleteEdge = (id: string) => {
 
     edges.value = edges.value.filter(edge => edge.id != (firstId))
     edges.value = edges.value.filter(edge => edge.id != (secondId))
+  }else{
+    edges.value = edges.value.filter(edge => edge.id !== id)
   }
   selectedEdge.value = '';
   
@@ -98,10 +97,10 @@ const handleImport = () => {
       }));
 
       //create normal and mutex edges
-      edges.value = [];
+      const newEdges: Edge[] = [];
       outputNodes.forEach(node => {
         node.successors.forEach(successor => {
-          edges.value.push({
+          newEdges.push({
             id: `edge-${node.id}-${successor}`,
             source: node.id.toString(),
             target: successor.toString(),
@@ -109,14 +108,14 @@ const handleImport = () => {
           });
         });
         node.mutuallyExclusiveWith.forEach(mutex => { //two edges since mutex is symmetrical
-          edges.value.push({
+          newEdges.push({
             id: `edge-mutex-${node.id}-${mutex}`,
             source: node.id.toString(),
             target: mutex.toString(),
             type: 'mutex',
             data: { label: 'mutually exclusive with' }
           });
-          edges.value.push({
+          newEdges.push({
             id: `edge-mutex-${mutex}-${node.id}`,
             source: mutex.toString(),
             target: node.id.toString(),
@@ -125,6 +124,7 @@ const handleImport = () => {
           });
         });
       });
+      edges.value = newEdges;
     }
   };
   input.click();
@@ -160,12 +160,14 @@ const handleExport = () => {
 
 const handleAddNode = () => {
   console.log('AddNode button clicked');  
-  nodes.value.push({
-    id: (nodes.value.length + 1).toString(),
+  const maxId = Math.max(0, ...nodes.value.map(node => parseInt(node.id)));
+  //Vue Flow only picks up new arrays, not in-place changes like push()
+  nodes.value = [...nodes.value, {
+    id: (maxId + 1).toString(),
     position: { x: Math.random() * 100, y: Math.random() * 100 },
     data: { description: `node description` },
     type: 'special'
-  });
+  }];
 }
 
 //delete all nodes and edges
@@ -199,7 +201,7 @@ const handleConnect = (params: Connection) => {
     console.log('sourceHandleType == ' + sourceHandleType + ', targetHandleType == ' + targetHandleType);
 
     if(edgeType === 'mutex'){ //create two edges since mutual-exclusivity is symmetrical
-      edges.value.push({
+      edges.value = [...edges.value, {
         id: `edge-${edgeType}-${params.source}-${params.target}`,
         source: params.source,
         target: params.target,
@@ -207,8 +209,7 @@ const handleConnect = (params: Connection) => {
         targetHandle: `${params.target}-target-mutex`,
         type: edgeType,
         data: { label: 'mutually exclusive with' }
-      });
-      edges.value.push({
+      }, {
         id: `edge-${edgeType}-${params.target}-${params.source}`,
         target: params.source,
         source: params.target,
@@ -216,16 +217,16 @@ const handleConnect = (params: Connection) => {
         targetHandle: `${params.source}-target-mutex`,
         type: edgeType,
         data: { label: 'mutually exclusive with' }
-      });
+      }];
     }else if(edgeType === 'special'){ //just create one edge
-      edges.value.push({
+      edges.value = [...edges.value, {
         id: `edge-${edgeType}-${params.source}-${params.target}`,
         source: params.source,
         target: params.target,
         sourceHandle: params.sourceHandle,
         targetHandle: params.targetHandle,
         type: edgeType
-      });
+      }];
     }
   }
 }
@@ -257,19 +258,20 @@ const handleConnect = (params: Connection) => {
 
   <div class="flow-container">
     <VueFlow 
-    :nodes="nodes" :edges="edges"
+    v-model:nodes="nodes" v-model:edges="edges"
     @connect="handleConnect"
-    @delete-edge="handleDeleteEdge"
+    @node-click="handleNodeClick"
+    @edge-click="handleEdgeClick"
     :connection-mode="ConnectionMode.Strict"> <!--only allow "source x target" edges-->
       <!-- bind your custom node type to a component by using slots, slot names are always `node-<type>` -->
       <template #node-special="specialNodeProps">
         <SpecialNode v-bind="specialNodeProps" />
       </template>
       <!-- bind your custom edge type to a component by using slots, slot names are always `edge-<type>` -->
-      <template #edge-special="specialEdgeProps" @delete-edge="handleDeleteEdge">
+      <template #edge-special="specialEdgeProps">
         <SpecialEdge v-bind="specialEdgeProps" />
       </template>
-      <template #edge-mutex="mutexEdgeProps" @delete-edge="handleDeleteEdge">
+      <template #edge-mutex="mutexEdgeProps">
         <MutexEdge v-bind="mutexEdgeProps" />
       </template>
     </VueFlow>
@@ -280,13 +282,6 @@ const handleConnect = (params: Connection) => {
 </template>
 
 <style>
-/* import the necessary styles for Vue Flow to work */
-@import '@vue-flow/core/dist/style.css';
-
-/* import the default theme, this is optional but generally recommended */
-@import '@vue-flow/core/dist/theme-default.css';
-
-
 .flow-container{
   width: 80%;
   height: 100%;

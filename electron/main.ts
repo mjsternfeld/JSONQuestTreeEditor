@@ -23,8 +23,6 @@ function createWindow() {
   win = new BrowserWindow({
     icon: join(process.env.PUBLIC, 'logo.svg'),
     webPreferences: {
-      contextIsolation: false,
-      nodeIntegration: true,
       preload,
     },
   })
